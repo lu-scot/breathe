@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Breathe</string>
+    <string name="title">Respira</string>
+    <string name="minutes">min</string>
+    <string name="start">Inizia</string>
+    <string name="inhale">Inspira</string>
+    <string name="exhale">Espira</string>
+    <string name="duration_picker">Durata in minuti</string>
+</resources>
