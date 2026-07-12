@@ -9,10 +9,21 @@ import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 
 const val TAG = "Breathe"
+
+/** Oltre questa soglia una sessione non è respiro reale: è un bug di misurazione (visto anche nell'app Google
+ *  ufficiale). Invece di perdere il record (delete) o falsare le statistiche, la accorciamo.
+ *  10 min + 1 sec perché l'app (watch/MainActivity.kt MAX_MINUTES) permette sessioni fino a 10 min esatti. */
+val MAX_PLAUSIBLE_SESSION: Duration = Duration.ofMinutes(10).plusSeconds(1)
+val CLAMPED_SESSION_LENGTH: Duration = Duration.ofMinutes(1)
+
+/** Se la sessione supera [MAX_PLAUSIBLE_SESSION], ritorna un endTime clampato a [CLAMPED_SESSION_LENGTH]; altrimenti [end] invariato. */
+fun clampImplausibleEnd(start: Instant, end: Instant): Instant =
+    if (Duration.between(start, end) >= MAX_PLAUSIBLE_SESSION) start.plus(CLAMPED_SESSION_LENGTH) else end
 
 /** Permesso di scrittura per le sessioni di respirazione in Health Connect. */
 val MINDFULNESS_PERMISSION: String =
@@ -35,6 +46,7 @@ fun healthConnectClientOrNull(context: Context): HealthConnectClient? {
 
 /** Registra una sessione di respiro come record mindfulness (tipo "breathing"). */
 suspend fun HealthConnectClient.logBreathing(start: Instant, end: Instant) {
+    val clampedEnd = clampImplausibleEnd(start, end)
     val zone = ZoneId.systemDefault().rules
     try {
         insertRecords(
@@ -42,15 +54,19 @@ suspend fun HealthConnectClient.logBreathing(start: Instant, end: Instant) {
                 MindfulnessSessionRecord(
                     startTime = start,
                     startZoneOffset = zone.getOffset(start),
-                    endTime = end,
-                    endZoneOffset = zone.getOffset(end),
+                    endTime = clampedEnd,
+                    endZoneOffset = zone.getOffset(clampedEnd),
                     mindfulnessSessionType = MindfulnessSessionRecord.MINDFULNESS_SESSION_TYPE_BREATHING,
                     title = "Breathe",
                     metadata = Metadata.activelyRecorded(device = Device(type = Device.TYPE_WATCH)),
                 )
             )
         )
-        Log.i(TAG, "Mindfulness session written: $start .. $end")
+        if (clampedEnd != end) {
+            Log.w(TAG, "Session $start..$end implausible, clamped to $start..$clampedEnd")
+        } else {
+            Log.i(TAG, "Mindfulness session written: $start .. $end")
+        }
     } catch (e: Exception) {
         Log.e(TAG, "Failed to write mindfulness session", e)
         throw e
